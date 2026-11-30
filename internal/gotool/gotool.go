@@ -322,20 +322,43 @@ func runGo(ctx context.Context, dir string, arguments ...string) ([]byte, string
 	return output, strings.TrimSpace(stderr.String()), err
 }
 
-// SaltEnvironment returns go-env bytes suitable for fingerprint salting.
+// saltEnvironmentKeys lists the go env values that change what `go test`
+// builds or how the test binary behaves.
 //
-// GOGCCFLAGS is excluded because the Go tool derives it from stable inputs
-// already present in go env, and it embeds per-invocation temporary directories.
+// The list is an allowlist so that the same commit gets the same cache key on
+// every machine. Machine-local paths such as GOROOT, GOPATH, GOMODCACHE,
+// GOCACHE, GOMOD, GOWORK, GOENV, and GOTOOLDIR are left out: the toolchain is
+// identified by GOVERSION, and fingerprinting hashes go.mod, go.sum, and go.work
+// content directly. GOGCCFLAGS is left out because the Go tool derives it from
+// the values below and it embeds a per-invocation temporary directory. Download
+// settings such as GOPROXY are left out because go.sum pins module content.
+// Build tags reach the build through GOFLAGS (-tags).
+var saltEnvironmentKeys = []string{
+	"CC", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_ENABLED",
+	"CGO_FFLAGS", "CGO_LDFLAGS", "CXX",
+	"GO111MODULE", "GO386", "GOAMD64", "GOARCH", "GOARM", "GOARM64",
+	"GODEBUG", "GOEXPERIMENT", "GOFIPS140", "GOFLAGS", "GOHOSTARCH", "GOHOSTOS",
+	"GOMIPS", "GOMIPS64", "GOOS", "GOPPC64", "GORISCV64", "GOVERSION", "GOWASM",
+}
+
+// SaltEnvironment returns the go env values that fingerprints must depend on,
+// as one KEY=value line per key in [saltEnvironmentKeys] order.
+//
+// Values keep the quoting that go env prints. An absent key and an empty value
+// give the same line, because the Go tool treats them the same.
 func SaltEnvironment(environment []byte) []byte {
-	lines := bytes.SplitAfter(environment, []byte("\n"))
-	filtered := make([]byte, 0, len(environment))
-	for _, line := range lines {
-		if bytes.HasPrefix(line, []byte("GOGCCFLAGS=")) {
-			continue
+	values := make(map[string]string, len(saltEnvironmentKeys))
+	for _, line := range strings.Split(string(environment), "\n") {
+		line = strings.TrimPrefix(strings.TrimSpace(line), "set ")
+		if key, value, ok := strings.Cut(line, "="); ok {
+			values[key] = value
 		}
-		filtered = append(filtered, line...)
 	}
-	return filtered
+	var salt bytes.Buffer
+	for _, key := range saltEnvironmentKeys {
+		salt.WriteString(key + "=" + values[key] + "\n")
+	}
+	return salt.Bytes()
 }
 
 // StartTests starts `go test -json -count=1 -failfast -shuffle=on` for one package.

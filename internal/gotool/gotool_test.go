@@ -47,6 +47,17 @@ func TestSaltEnvironmentPreservesGOFLAGS(t *testing.T) {
 	}
 }
 
+// TestSaltEnvironmentIgnoresMachinePaths protects cache hits between machines.
+func TestSaltEnvironmentIgnoresMachinePaths(t *testing.T) {
+	first := "GOARCH='amd64'\nGOCACHE='/home/a/.cache/go-build'\nGOMODCACHE='/home/a/go/pkg/mod'\n" +
+		"GOOS='linux'\nGOPATH='/home/a/go'\nGOROOT='/home/a/sdk/go'\nGOVERSION='go1.27.1'\n"
+	second := "GOARCH='amd64'\nGOCACHE='/runner/cache'\nGOMODCACHE='/runner/mod'\n" +
+		"GOOS='linux'\nGOPATH='/runner/go'\nGOROOT='/opt/go'\nGOVERSION='go1.27.1'\n"
+	if string(SaltEnvironment([]byte(first))) != string(SaltEnvironment([]byte(second))) {
+		t.Fatalf("machine path changes must not affect salt environment")
+	}
+}
+
 // TestParseListedTestsFiltersSummaries protects `go test -list` stdout parsing.
 func TestParseListedTestsFiltersSummaries(t *testing.T) {
 	output := []byte("TestAlpha\nTestBeta\nok  \texample.com/m/pkg\t0.013s\n" +

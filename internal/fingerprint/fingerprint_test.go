@@ -33,7 +33,7 @@ func TestFingerprintInvariants(t *testing.T) {
 	if before[module.Path+"/dependent"] == afterTestImport[module.Path+"/dependent"] {
 		t.Fatalf("test-only import edit must invalidate suite")
 	}
-	changedEnv := fingerprintsForTest(t, module, packages, []byte("go1.99\nlinux\namd64\n"))
+	changedEnv := fingerprintsForTest(t, module, packages, []byte("GOARCH='amd64'\nGOOS='linux'\nGOVERSION='go1.99'\n"))
 	if before[module.Path+"/bystander"] == changedEnv[module.Path+"/bystander"] {
 		t.Fatalf("toolchain change must invalidate everything")
 	}
@@ -131,6 +131,56 @@ func TestFingerprintStableAcrossGOGCCFLAGSOnlyChanges(t *testing.T) {
 	again := fingerprintsForTest(t, module, packages, secondEnv)
 	if fmt.Sprint(before) != fmt.Sprint(again) {
 		t.Fatalf("fingerprints changed when only GOGCCFLAGS changed")
+	}
+}
+
+// TestFingerprintStableAcrossCheckouts protects cache hits between machines:
+// the same commit in two checkouts at different absolute paths, with different
+// machine-local go env paths, must give the same suite keys.
+func TestFingerprintStableAcrossCheckouts(t *testing.T) {
+	machineEnv := func(home string, module gotool.Module) []byte {
+		return []byte("CGO_ENABLED='1'\nGOARCH='amd64'\n" +
+			"GOCACHE='" + home + "/.cache/go-build'\nGOENV='" + home + "/.config/go/env'\n" +
+			"GOFLAGS='-tags=integration'\n" +
+			"GOGCCFLAGS='-ffile-prefix-map=" + home + "/go-build1=/tmp/go-build'\n" +
+			"GOMOD='" + filepath.Join(module.Dir, "go.mod") + "'\n" +
+			"GOMODCACHE='" + home + "/go/pkg/mod'\nGOOS='linux'\nGOPATH='" + home + "/go'\n" +
+			"GOROOT='" + home + "/sdk/go'\nGOTOOLDIR='" + home + "/sdk/go/pkg/tool/linux_amd64'\n" +
+			"GOVERSION='go1.27.1'\nGOWORK=''\n")
+	}
+	const replace = "replace example.com/dep => ../dep\n"
+	laptop, _, laptopPackages := localDependencyFixture(t, replace)
+	ci, _, ciPackages := localDependencyFixture(t, replace)
+	if laptop.Dir == ci.Dir {
+		t.Fatalf("fixtures share %s, want two checkouts", laptop.Dir)
+	}
+	laptopKeys := fingerprintsForTest(t, laptop, laptopPackages, machineEnv("/home/dev", laptop))
+	ciKeys := fingerprintsForTest(t, ci, ciPackages, machineEnv("/runner/work", ci))
+	if len(laptopKeys) != 2 || fmt.Sprint(laptopKeys) != fmt.Sprint(ciKeys) {
+		t.Fatalf("keys differ across checkouts:\nlaptop %v\nci     %v", laptopKeys, ciKeys)
+	}
+	changes := map[string]struct{ old, new string }{
+		"Go version":   {"GOVERSION='go1.27.1'", "GOVERSION='go1.27.2'"},
+		"GOOS":         {"GOOS='linux'", "GOOS='darwin'"},
+		"GOARCH":       {"GOARCH='amd64'", "GOARCH='arm64'"},
+		"CGO_ENABLED":  {"CGO_ENABLED='1'", "CGO_ENABLED='0'"},
+		"build tags":   {"GOFLAGS='-tags=integration'", "GOFLAGS='-tags=e2e'"},
+		"GOFLAGS":      {"GOFLAGS='-tags=integration'", "GOFLAGS='-tags=integration -race'"},
+		"GOEXPERIMENT": {"GOWORK=''", "GOWORK=''\nGOEXPERIMENT='jsonv2'"},
+	}
+	for name, change := range changes {
+		env := strings.Replace(string(machineEnv("/runner/work", ci)), change.old, change.new, 1)
+		changed := fingerprintsForTest(t, ci, ciPackages, []byte(env))
+		for importPath, key := range ciKeys {
+			if changed[importPath] == key {
+				t.Errorf("%s change kept key of %s", name, importPath)
+			}
+		}
+	}
+	writeFile(t, filepath.Join(ci.Dir, "dependent"), "dependent_test.go", "package dependent\n// edit\n")
+	edited := fingerprintsForTest(t, ci, ciPackages, machineEnv("/runner/work", ci))
+	if edited[ci.Path+"/dependent"] == ciKeys[ci.Path+"/dependent"] {
+		t.Fatalf("test file edit in one checkout must change its key")
 	}
 }
 

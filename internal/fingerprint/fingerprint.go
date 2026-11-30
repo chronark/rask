@@ -35,7 +35,9 @@ import (
 
 const (
 	// formatVersion separates incompatible cache and fingerprint formats.
-	formatVersion = "v1"
+	// v2 hashes module roots relative to the main module and only the go env
+	// values that affect test output, so keys match across machines.
+	formatVersion = "v2"
 
 	// filesPerPackageMax bounds file lists from malformed or unexpectedly large packages.
 	filesPerPackageMax = 32768
@@ -226,7 +228,7 @@ func hashSaltTraced(ctx context.Context, tool gotool.Tool, module gotool.Module)
 		}
 	}
 	for _, root := range roots {
-		writeHashString(digest, root)
+		writeHashString(digest, saltRootName(module.Dir, root))
 		if err := hashRequiredFile(digest, filepath.Join(root, "go.mod")); err != nil {
 			return SaltTrace{}, err
 		}
@@ -238,6 +240,19 @@ func hashSaltTraced(ctx context.Context, tool gotool.Tool, module gotool.Module)
 	}
 	trace.Digest = finishDigest(digest)
 	return trace, nil
+}
+
+// saltRootName names a local module root relative to the main module root, so
+// checkouts at different absolute paths hash the same name. The layout of
+// replaced and workspace modules still counts: "../dep" and "../other" differ.
+// A root that has no relative path, such as one on another Windows volume,
+// keeps its absolute path.
+func saltRootName(mainRoot string, root string) string {
+	relative, err := filepath.Rel(mainRoot, root)
+	if err != nil {
+		return root
+	}
+	return filepath.ToSlash(relative)
 }
 
 // hashRequiredFile adds a required metadata file to digest.

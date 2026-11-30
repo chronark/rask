@@ -24,6 +24,18 @@ import (
 	"github.com/chronark/rask/internal/setup"
 )
 
+// TestMain removes inherited RASK_ variables, as the e2e helpers do, so a
+// developer's remote cache credentials cannot serve or receive fixture
+// results. Tests that need a remote cache set it up themselves.
+func TestMain(m *testing.M) {
+	for _, entry := range os.Environ() {
+		if key, _, _ := strings.Cut(entry, "="); strings.HasPrefix(key, "RASK_") {
+			os.Unsetenv(key)
+		}
+	}
+	os.Exit(m.Run())
+}
+
 // commandResult carries run completion across a watchdog channel.
 type commandResult struct {
 	code int

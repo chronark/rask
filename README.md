@@ -67,8 +67,8 @@ Reuse existing bucket configuration where available. Otherwise, ask me to
 choose a bucket or approve creating one. Guide me through adding credentials
 to the environment's secret store; do not ask me to paste secrets into chat
 or commit them. Wire the cache configuration into each environment that runs
-tests. Keep checkout paths and Go environments consistent across
-environments that share results.
+tests. Keep the Go version, GOOS, GOARCH, CGO_ENABLED, and GOFLAGS
+consistent across environments that share results.
 
 Check for tests that depend on databases, network services, or other external
 state. Keep those on go test or use rask --no-cache.
@@ -103,7 +103,7 @@ Alternatively, download the archive for your OS and architecture from [GitHub Re
 - **One persistent machine:** no setup needed. rask stores results in the user cache directory. Set `RASK_CACHE_DIR` to use another location.
 - **Across machines:** configure an S3-compatible bucket, such as AWS S3 or Cloudflare R2, using the [remote cache setup guide](docs/remote-cache.md). Supply the bucket, endpoint, region, and credentials through `~/.rask.json` or `RASK_REMOTE_CACHE_*` environment variables. Keep credentials in your environment's secret store, not the repository. Local caching stays on.
 
-**A shared bucket alone does not guarantee cache hits.** Cache keys include local module root paths and the Go environment. Environments must produce the same fingerprint to reuse results. Keep checkout paths and Go environments consistent, and use `rask why` to inspect misses.
+**A shared bucket alone does not guarantee cache hits.** Cache keys include the Go version, platform, and build settings such as `CGO_ENABLED` and `GOFLAGS`. Checkout paths and machine paths such as `GOROOT` or `GOMODCACHE` do not change keys. Keep those Go settings consistent across machines, and use `rask why` to inspect misses.
 
 Only grant bucket write access to trusted users and jobs: a cache writer can create passing verdicts that other machines accept without running tests.
 

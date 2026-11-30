@@ -30,9 +30,11 @@ The fingerprint has two phases. First, rask computes build digests for every dis
 The salt includes:
 
 - the fingerprint format version
-- the `go env` output, except derived `GOGCCFLAGS`
+- the `go env` values that change build or test output: `GOVERSION`, `GOOS`, `GOARCH` and its architecture level (such as `GOAMD64`), `GOHOSTOS`, `GOHOSTARCH`, `CGO_ENABLED`, the `CGO_*FLAGS`, `CC`, `CXX`, `GOFLAGS` (which carries build tags), `GOEXPERIMENT`, `GOFIPS140`, `GODEBUG`, and `GO111MODULE`
 - the active `go.work` file content, when `GOWORK` is active
-- every discovered local module root path, `go.mod`, and `go.sum`
+- every discovered local module root path relative to the main module root, with its `go.mod` and `go.sum`
+
+Machine-local paths stay out of the salt: the checkout location, `GOROOT`, `GOPATH`, `GOMODCACHE`, `GOCACHE`, `GOMOD`, `GOWORK`, `GOENV`, `GOTOOLDIR`, and `GOGCCFLAGS`. Package files are hashed by their names relative to the package directory. So the same commit has the same cache keys in a checkout on a laptop and in CI, as long as the Go version, platform, and flags match.
 
 The discovered local graph includes the main module, active `go.work` modules, and local filesystem `replace` targets. Editing a local dependency invalidates that package and selected suites that depend on it. External test import cycles stay finite because test imports are not graph edges; they are added only while hashing suite sinks.
 
